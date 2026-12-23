@@ -4,7 +4,11 @@ plugins {
     id 'com.modrinth.minotaur' version '2.+'
 }
 
-version = project.mod_version
+// /warignore auto-detects nearby players, which Wynncraft does not allow, so it only ships in
+// dev builds: `./gradlew build -Pdev` or `./gradlew runClient`. A plain build leaves it out.
+def devBuild = project.hasProperty('dev')
+
+version = project.mod_version + (devBuild ? '-dev' : '')
 group = project.maven_group
 
 base {
@@ -57,6 +61,12 @@ java {
     withSourcesJar()
 }
 
+tasks.withType(Jar).configureEach {
+    if (!devBuild) {
+        exclude 'com/wynnignore/WarIgnore*'
+    }
+}
+
 jar {
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}" }
@@ -76,5 +86,13 @@ modrinth {
         required.project "fabric-api"
         required.project "cloth-config"
         optional.project "modmenu"
+    }
+}
+
+tasks.named('modrinth') {
+    doFirst {
+        if (devBuild) {
+            throw new GradleException('Dev builds include /warignore and must not be published.')
+        }
     }
 }
