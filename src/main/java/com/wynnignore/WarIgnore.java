@@ -1,6 +1,8 @@
 package com.wynnignore;
 
 import com.mojang.brigadier.CommandDispatcher;
+import me.shedaniel.clothconfig2.api.ConfigCategory;
+import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
@@ -18,7 +20,7 @@ import java.util.Set;
  * /warignore: bulk-ignores all nearby players.
  * Automatically detecting nearby players is not allowed by Wynncraft's rules, so this class is
  * excluded from production jars (see build.gradle) and only exists in dev builds.
- * Nothing outside CommandHandler.register() may reference it.
+ * Other classes may only call it behind a CommandHandler.WAR_IGNORE_AVAILABLE check.
  */
 class WarIgnore {
 
@@ -40,6 +42,27 @@ class WarIgnore {
         dispatcher.register(ClientCommands.literal("warignore")
             .executes(context -> handleWarIgnore())
         );
+    }
+
+    /** Adds the /warignore settings to the config screen. */
+    static void addConfigEntries(ConfigCategory general, ConfigEntryBuilder entryBuilder) {
+        ModConfig config = ModConfig.getInstance();
+
+        general.addEntry(entryBuilder.startIntField(Component.literal("War Ignore Duration (min)"), config.getWarIgnoreDurationMinutes())
+            .setDefaultValue(15)
+            .setMin(1)
+            .setMax(60)
+            .setTooltip(Component.literal("How long war-ignored players stay ignored (minutes)"))
+            .setSaveConsumer(config::setWarIgnoreDurationMinutes)
+            .build());
+
+        general.addEntry(entryBuilder.startIntField(Component.literal("War Ignore Distance (blocks)"), (int) config.getWarIgnoreDistance())
+            .setDefaultValue(20)
+            .setMin(1)
+            .setMax(50)
+            .setTooltip(Component.literal("Max distance to detect nearby players for /warignore"))
+            .setSaveConsumer(val -> config.setWarIgnoreDistance(val))
+            .build());
     }
 
     private static int handleWarIgnore() {

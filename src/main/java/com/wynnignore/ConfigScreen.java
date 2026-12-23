@@ -18,23 +18,9 @@ public class ConfigScreen {
         ConfigCategory general = builder.getOrCreateCategory(Component.literal("General"));
         ConfigEntryBuilder entryBuilder = builder.entryBuilder();
 
-        // /warignore settings only exist in dev builds (see CommandHandler.WAR_IGNORE_AVAILABLE)
+        // /warignore settings only exist in dev builds, together with the rest of WarIgnore
         if (CommandHandler.WAR_IGNORE_AVAILABLE) {
-            general.addEntry(entryBuilder.startIntField(Component.literal("War Ignore Duration (min)"), config.getWarIgnoreDurationMinutes())
-                .setDefaultValue(15)
-                .setMin(1)
-                .setMax(60)
-                .setTooltip(Component.literal("How long war-ignored players stay ignored (minutes)"))
-                .setSaveConsumer(config::setWarIgnoreDurationMinutes)
-                .build());
-
-            general.addEntry(entryBuilder.startIntField(Component.literal("War Ignore Distance (blocks)"), (int) config.getWarIgnoreDistance())
-                .setDefaultValue(20)
-                .setMin(1)
-                .setMax(50)
-                .setTooltip(Component.literal("Max distance to detect nearby players for /warignore"))
-                .setSaveConsumer(val -> config.setWarIgnoreDistance(val))
-                .build());
+            WarIgnore.addConfigEntries(general, entryBuilder);
         }
 
         general.addEntry(entryBuilder.startIntField(Component.literal("Command Delay (ms)"), (int) config.getCommandDelayMs())

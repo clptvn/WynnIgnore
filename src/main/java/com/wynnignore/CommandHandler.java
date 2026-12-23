@@ -13,13 +13,22 @@ import net.minecraft.ChatFormatting;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Queue;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class CommandHandler {
 
     // Maximum timed ignore duration: 1 week in minutes
     public static final int MAX_TIMED_IGNORE_MINUTES = 7 * 24 * 60; // 10080 minutes
+
+    // A number, optionally followed by a unit, e.g. "30", "30m", "2 hours", "1wk"
+    private static final Pattern DURATION = Pattern.compile("(\\d{1,9})\\s*([a-z]*)");
+
+    // The server's add confirmation, which shows the name with its real capitalization
+    private static final Pattern ADDED_NAME = Pattern.compile("([A-Za-z0-9_]+) has been added to your ignore list", Pattern.CASE_INSENSITIVE);
 
     // Timeout for waiting for server confirmation (10 seconds)
     private static final long CONFIRMATION_TIMEOUT_MS = 10000;
@@ -152,7 +161,7 @@ public class CommandHandler {
 
             // Use queue for consistency with confirmation system
             synchronized (QUEUE_LOCK) {
-                commandQueue.add(new QueuedCommand(target, false, 0, false));
+                commandQueue.add(new QueuedCommand(manager.getStoredName(target), false, 0, false));
             }
             processNextCommand();
             return 1;
@@ -181,6 +190,26 @@ public class CommandHandler {
             }
         }
         processNextCommand();
+    }
+
+    /**
+     * Parses a timed ignore duration such as "30", "30m", "2 hours" or "1wk" into minutes.
+     * A bare number is minutes. Returns -1 if the text is not a positive duration.
+     */
+    public static long parseDurationMinutes(String text) {
+        Matcher m = DURATION.matcher(text.trim().toLowerCase(Locale.ROOT));
+        if (!m.matches()) {
+            return -1;
+        }
+        long minutesPerUnit = switch (m.group(2)) {
+            case "", "m", "min", "mins", "minute", "minutes" -> 1;
+            case "h", "hr", "hrs", "hour", "hours" -> 60;
+            case "d", "day", "days" -> 24 * 60;
+            case "w", "wk", "wks", "week", "weeks" -> 7 * 24 * 60;
+            default -> -1;
+        };
+        long minutes = Long.parseLong(m.group(1)) * minutesPerUnit;
+        return minutes > 0 ? minutes : -1;
     }
 
     /**
@@ -318,11 +347,21 @@ public class CommandHandler {
      * Called when a chat message is received.
      */
     public static boolean onChatMessage(String message) {
+        String cleanedMessage = stripSpecialCharacters(message);
+
+        // An add confirmation shows how the server capitalizes the name. Remember it, because
+        // "/ignore remove" only works with that exact capitalization.
+        Matcher added = ADDED_NAME.matcher(cleanedMessage);
+        String confirmedName = added.find() ? added.group(1) : null;
+        IgnoreListManager ignoreList = WynnIgnoreMod.getIgnoreListManager();
+        if (confirmedName != null && ignoreList != null) {
+            ignoreList.useServerSpelling(confirmedName);
+        }
+
         if (!waitingForConfirmation || pendingPlayer == null) {
             return false;
         }
 
-        String cleanedMessage = stripSpecialCharacters(message);
         String lowerMessage = cleanedMessage.toLowerCase();
         String lowerPlayer = pendingPlayer.toLowerCase();
 
@@ -334,19 +373,20 @@ public class CommandHandler {
                 return true;
             }
 
+            String name = pendingPlayer.equalsIgnoreCase(confirmedName) ? confirmedName : pendingPlayer;
             int duration = pendingDurationMinutes;
             if (duration > 0) {
-                manager.addTimedIgnore(pendingPlayer, duration);
+                manager.addTimedIgnore(name, duration);
                 sendMessage(Component.literal("[WynnIgnore] Ignored ")
                     .withStyle(ChatFormatting.GREEN)
-                    .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(name).withStyle(ChatFormatting.YELLOW))
                     .append(Component.literal(" for " + formatDuration(duration) + ".").withStyle(ChatFormatting.GREEN)));
             } else {
                 // Permanent ignore
-                manager.addPlayer(pendingPlayer);
+                manager.addPlayer(name);
                 sendMessage(Component.literal("[WynnIgnore] Ignored ")
                     .withStyle(ChatFormatting.GREEN)
-                    .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(name).withStyle(ChatFormatting.YELLOW))
                     .append(Component.literal(" permanently.").withStyle(ChatFormatting.GREEN)));
             }
 

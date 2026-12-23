@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Arrays;
 import java.util.Set;
 
 @Mixin(ClientPacketListener.class)
@@ -20,7 +21,10 @@ public class ClientPlayNetworkHandlerMixin {
 
     @Inject(method = "handleSystemChat", at = @At("HEAD"))
     private void onGameMessage(ClientboundSystemChatPacket packet, CallbackInfo ci) {
-        if (packet.content() == null) {
+        // This method first runs on the network thread, which hands the packet to the game thread and
+        // bails out; it then runs again there. Only act on that second call, so the ignore list and
+        // the chat are never touched from two threads at once.
+        if (!Minecraft.getInstance().isSameThread() || packet.content() == null) {
             return;
         }
         String message = packet.content().getString();
@@ -133,27 +137,35 @@ public class ClientPlayNetworkHandlerMixin {
                 return;
             }
 
-            // Check if there's a time argument: /ignore <player> <time>
+            // Check if there's a time argument: /ignore <player> <time>, e.g. "30", "30m", "2 hours", "1wk"
             if (parts.length >= 3) {
-                try {
-                    int durationMinutes = Integer.parseInt(parts[2]);
-                    if (durationMinutes > 0) {
-                        // Validate duration (max 1 week)
-                        if (durationMinutes > CommandHandler.MAX_TIMED_IGNORE_MINUTES) {
-                            if (client.player != null) {
-                                client.player.sendSystemMessage(
-                                    Component.literal("[WynnIgnore] Duration capped to 1 week (10080 minutes).").withStyle(ChatFormatting.YELLOW)
-                                );
-                            }
+                String durationText = String.join(" ", Arrays.copyOfRange(parts, 2, parts.length));
+                long durationMinutes = CommandHandler.parseDurationMinutes(durationText);
+                if (durationMinutes > 0) {
+                    // Validate duration (max 1 week)
+                    if (durationMinutes > CommandHandler.MAX_TIMED_IGNORE_MINUTES) {
+                        if (client.player != null) {
+                            client.player.sendSystemMessage(
+                                Component.literal("[WynnIgnore] Duration capped to 1 week.").withStyle(ChatFormatting.YELLOW)
+                            );
                         }
-                        // This is a timed ignore - intercept and queue through CommandHandler
-                        ci.cancel();
-                        CommandHandler.queueTimedIgnore(playerName, durationMinutes);
-                        return;
                     }
-                } catch (NumberFormatException e) {
-                    // Not a number, treat as regular ignore (let server handle the extra arg)
+                    // This is a timed ignore - intercept and queue through CommandHandler
+                    ci.cancel();
+                    CommandHandler.queueTimedIgnore(playerName, (int) Math.min(durationMinutes, CommandHandler.MAX_TIMED_IGNORE_MINUTES));
+                    return;
                 }
+                if (Character.isDigit(durationText.charAt(0))) {
+                    // Meant as a duration but not a valid one: refuse instead of ignoring permanently
+                    ci.cancel();
+                    if (client.player != null) {
+                        client.player.sendSystemMessage(
+                            Component.literal("[WynnIgnore] Invalid duration \"" + durationText + "\". Examples: 30, 30m, 2h, 1 day, 1wk.").withStyle(ChatFormatting.RED)
+                        );
+                    }
+                    return;
+                }
+                // Not a duration, treat as regular ignore (let server handle the extra arg)
             }
 
             // Regular ignore without time - track it and let through
