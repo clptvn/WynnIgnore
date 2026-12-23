@@ -2,13 +2,13 @@ package com.wynnignore;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.command.CommandSource;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.ArrayList;
 import java.util.LinkedList;
@@ -87,14 +87,14 @@ public class CommandHandler {
         List<String> suggestions = new ArrayList<>(ignoredPlayers);
         suggestions.add("all");
 
-        return CommandSource.suggestMatching(suggestions, builder);
+        return SuggestionContext.suggest(suggestions, builder);
     };
 
     public static void register() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             // /unignore <player|all>
-            dispatcher.register(ClientCommandManager.literal("unignore")
-                .then(ClientCommandManager.argument("target", StringArgumentType.word())
+            dispatcher.register(ClientCommands.literal("unignore")
+                .then(ClientCommands.argument("target", StringArgumentType.word())
                     .suggests(UNIGNORE_SUGGESTIONS)
                     .executes(context -> {
                         String target = StringArgumentType.getString(context, "target");
@@ -102,7 +102,7 @@ public class CommandHandler {
                     })
                 )
                 .executes(context -> {
-                    sendMessage(Text.literal("Usage: /unignore <player|all>").formatted(Formatting.RED));
+                    sendMessage(Component.literal("Usage: /unignore <player|all>").withStyle(ChatFormatting.RED));
                     return 0;
                 })
             );
@@ -115,7 +115,7 @@ public class CommandHandler {
     }
 
     private static int handleUnignore(String target) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         IgnoreListManager manager = WynnIgnoreMod.getIgnoreListManager();
 
         if (client.player == null || manager == null) {
@@ -125,7 +125,7 @@ public class CommandHandler {
         if (target.equalsIgnoreCase("all")) {
             Set<String> players = manager.getIgnoredPlayers();
             if (players.isEmpty()) {
-                sendMessage(Text.literal("[WynnIgnore] No players in ignore list.").formatted(Formatting.YELLOW));
+                sendMessage(Component.literal("[WynnIgnore] No players in ignore list.").withStyle(ChatFormatting.YELLOW));
                 return 1;
             }
 
@@ -138,15 +138,15 @@ public class CommandHandler {
                 }
             }
 
-            sendMessage(Text.literal("[WynnIgnore] Unignoring " + count + " players...").formatted(Formatting.GREEN));
+            sendMessage(Component.literal("[WynnIgnore] Unignoring " + count + " players...").withStyle(ChatFormatting.GREEN));
             processNextCommand();
             return 1;
         } else {
             if (!manager.isIgnored(target)) {
-                sendMessage(Text.literal("[WynnIgnore] ")
-                    .formatted(Formatting.GRAY)
-                    .append(Text.literal(target).formatted(Formatting.YELLOW))
-                    .append(Text.literal(" is not in your tracked ignore list.").formatted(Formatting.GRAY)));
+                sendMessage(Component.literal("[WynnIgnore] ")
+                    .withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(target).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(" is not in your tracked ignore list.").withStyle(ChatFormatting.GRAY)));
                 return 0;
             }
 
@@ -217,10 +217,10 @@ public class CommandHandler {
                 retryCount++;
                 if (retryCount <= getMaxRetries()) {
                     WynnIgnoreMod.LOGGER.warn("Confirmation timeout for player: {} (retry {}/{})", pendingPlayer, retryCount, getMaxRetries());
-                    sendMessage(Text.literal("[WynnIgnore] No response for ")
-                        .formatted(Formatting.YELLOW)
-                        .append(Text.literal(pendingPlayer != null ? pendingPlayer : "unknown").formatted(Formatting.GOLD))
-                        .append(Text.literal(", retrying (" + retryCount + "/" + getMaxRetries() + ")...").formatted(Formatting.YELLOW)));
+                    sendMessage(Component.literal("[WynnIgnore] No response for ")
+                        .withStyle(ChatFormatting.YELLOW)
+                        .append(Component.literal(pendingPlayer != null ? pendingPlayer : "unknown").withStyle(ChatFormatting.GOLD))
+                        .append(Component.literal(", retrying (" + retryCount + "/" + getMaxRetries() + ")...").withStyle(ChatFormatting.YELLOW)));
 
                     // Retry: resend the same command after a short delay
                     waitingForConfirmation = false;
@@ -233,10 +233,10 @@ public class CommandHandler {
                     confirmationStartTime = 0;
                 } else {
                     WynnIgnoreMod.LOGGER.warn("Confirmation timeout for player: {} (max retries reached, skipping)", pendingPlayer);
-                    sendMessage(Text.literal("[WynnIgnore] Failed to process ")
-                        .formatted(Formatting.RED)
-                        .append(Text.literal(pendingPlayer != null ? pendingPlayer : "unknown").formatted(Formatting.YELLOW))
-                        .append(Text.literal(" after " + getMaxRetries() + " retries. Skipping.").formatted(Formatting.RED)));
+                    sendMessage(Component.literal("[WynnIgnore] Failed to process ")
+                        .withStyle(ChatFormatting.RED)
+                        .append(Component.literal(pendingPlayer != null ? pendingPlayer : "unknown").withStyle(ChatFormatting.YELLOW))
+                        .append(Component.literal(" after " + getMaxRetries() + " retries. Skipping.").withStyle(ChatFormatting.RED)));
 
                     // Reset state and move to next command
                     waitingForConfirmation = false;
@@ -260,7 +260,7 @@ public class CommandHandler {
         }
         nextCommandReadyTime = 0;
 
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) {
             return;
         }
@@ -286,9 +286,9 @@ public class CommandHandler {
 
             sendingQueuedCommand = true;
             if (cmd.isAdd) {
-                client.player.networkHandler.sendChatCommand("ignore " + cmd.playerName);
+                client.player.connection.sendCommand("ignore " + cmd.playerName);
             } else {
-                client.player.networkHandler.sendChatCommand("ignore remove " + cmd.playerName);
+                client.player.connection.sendCommand("ignore remove " + cmd.playerName);
             }
             sendingQueuedCommand = false;
         }
@@ -337,17 +337,17 @@ public class CommandHandler {
             int duration = pendingDurationMinutes;
             if (duration > 0) {
                 manager.addTimedIgnore(pendingPlayer, duration);
-                sendMessage(Text.literal("[WynnIgnore] Ignored ")
-                    .formatted(Formatting.GREEN)
-                    .append(Text.literal(pendingPlayer).formatted(Formatting.YELLOW))
-                    .append(Text.literal(" for " + formatDuration(duration) + ".").formatted(Formatting.GREEN)));
+                sendMessage(Component.literal("[WynnIgnore] Ignored ")
+                    .withStyle(ChatFormatting.GREEN)
+                    .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(" for " + formatDuration(duration) + ".").withStyle(ChatFormatting.GREEN)));
             } else {
                 // Permanent ignore
                 manager.addPlayer(pendingPlayer);
-                sendMessage(Text.literal("[WynnIgnore] Ignored ")
-                    .formatted(Formatting.GREEN)
-                    .append(Text.literal(pendingPlayer).formatted(Formatting.YELLOW))
-                    .append(Text.literal(" permanently.").formatted(Formatting.GREEN)));
+                sendMessage(Component.literal("[WynnIgnore] Ignored ")
+                    .withStyle(ChatFormatting.GREEN)
+                    .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(" permanently.").withStyle(ChatFormatting.GREEN)));
             }
 
             resetPendingState();
@@ -365,16 +365,16 @@ public class CommandHandler {
 
             if (pendingIsTimedUnignore) {
                 manager.onTimedUnignoreComplete(pendingPlayer);
-                sendMessage(Text.literal("[WynnIgnore] Auto-unignored ")
-                    .formatted(Formatting.GRAY)
-                    .append(Text.literal(pendingPlayer).formatted(Formatting.YELLOW))
-                    .append(Text.literal(" (timed ignore expired).").formatted(Formatting.GRAY)));
+                sendMessage(Component.literal("[WynnIgnore] Auto-unignored ")
+                    .withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(" (timed ignore expired).").withStyle(ChatFormatting.GRAY)));
             } else {
                 manager.removePlayer(pendingPlayer);
-                sendMessage(Text.literal("[WynnIgnore] Unignored ")
-                    .formatted(Formatting.GREEN)
-                    .append(Text.literal(pendingPlayer).formatted(Formatting.YELLOW))
-                    .append(Text.literal(".").formatted(Formatting.GREEN)));
+                sendMessage(Component.literal("[WynnIgnore] Unignored ")
+                    .withStyle(ChatFormatting.GREEN)
+                    .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(".").withStyle(ChatFormatting.GREEN)));
             }
 
             resetPendingState();
@@ -391,10 +391,10 @@ public class CommandHandler {
             }
 
             manager.removePlayer(pendingPlayer);
-            sendMessage(Text.literal("[WynnIgnore] ")
-                .formatted(Formatting.GRAY)
-                .append(Text.literal(pendingPlayer).formatted(Formatting.YELLOW))
-                .append(Text.literal(" was not ignored on the server. Removed from local list.").formatted(Formatting.GRAY)));
+            sendMessage(Component.literal("[WynnIgnore] ")
+                .withStyle(ChatFormatting.GRAY)
+                .append(Component.literal(pendingPlayer).withStyle(ChatFormatting.YELLOW))
+                .append(Component.literal(" was not ignored on the server. Removed from local list.").withStyle(ChatFormatting.GRAY)));
 
             resetPendingState();
             nextCommandReadyTime = System.currentTimeMillis() + getCommandDelayMs();
@@ -431,10 +431,10 @@ public class CommandHandler {
         }
     }
 
-    static void sendMessage(Text message) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    static void sendMessage(Component message) {
+        Minecraft client = Minecraft.getInstance();
         if (client.player != null) {
-            client.player.sendMessage(message, false);
+            client.player.sendSystemMessage(message);
         }
     }
 }

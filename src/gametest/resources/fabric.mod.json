@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "wynnignore-test",
+  "version": "1.0.0",
+  "name": "WynnIgnore Smoke Test",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["com.wynnignore.test.SmokeTest"]
+  }
+}

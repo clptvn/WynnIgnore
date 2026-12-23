@@ -1,14 +1,14 @@
 package com.wynnignore;
 
 import com.mojang.brigadier.CommandDispatcher;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Display;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,23 +37,23 @@ class WarIgnore {
     };
 
     static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-        dispatcher.register(ClientCommandManager.literal("warignore")
+        dispatcher.register(ClientCommands.literal("warignore")
             .executes(context -> handleWarIgnore())
         );
     }
 
     private static int handleWarIgnore() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         IgnoreListManager manager = WynnIgnoreMod.getIgnoreListManager();
 
-        if (client.player == null || client.world == null || manager == null) {
+        if (client.player == null || client.level == null || manager == null) {
             return 0;
         }
 
         double maxDistance = ModConfig.getInstance().getWarIgnoreDistance();
-        List<AbstractClientPlayerEntity> nearbyPlayers = new ArrayList<>();
+        List<AbstractClientPlayer> nearbyPlayers = new ArrayList<>();
 
-        for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
+        for (AbstractClientPlayer player : client.level.players()) {
             if (player == client.player) {
                 continue;
             }
@@ -66,7 +66,7 @@ class WarIgnore {
 
         List<String> toIgnore = new ArrayList<>();
         Set<String> toIgnoreLower = new java.util.HashSet<>();
-        for (AbstractClientPlayerEntity player : nearbyPlayers) {
+        for (AbstractClientPlayer player : nearbyPlayers) {
             String name = player.getName().getString();
 
             if (manager.isIgnored(name)) {
@@ -92,9 +92,9 @@ class WarIgnore {
 
         if (toIgnore.isEmpty()) {
             if (nearbyPlayers.isEmpty() && disguisedNames.isEmpty()) {
-                CommandHandler.sendMessage(Text.literal("[WynnIgnore] No players found within " + (int) maxDistance + " blocks.").formatted(Formatting.YELLOW));
+                CommandHandler.sendMessage(Component.literal("[WynnIgnore] No players found within " + (int) maxDistance + " blocks.").withStyle(ChatFormatting.YELLOW));
             } else {
-                CommandHandler.sendMessage(Text.literal("[WynnIgnore] All nearby players are already ignored.").formatted(Formatting.YELLOW));
+                CommandHandler.sendMessage(Component.literal("[WynnIgnore] All nearby players are already ignored.").withStyle(ChatFormatting.YELLOW));
             }
             return 1;
         }
@@ -102,9 +102,9 @@ class WarIgnore {
         int minutes = ModConfig.getInstance().getWarIgnoreDurationMinutes();
 
         String suffix = disguisedCount > 0 ? " (" + disguisedCount + " disguised)" : "";
-        CommandHandler.sendMessage(Text.literal("[WynnIgnore] War-ignoring " + toIgnore.size() + " players" + suffix + " for " + minutes + " min: ")
-            .formatted(Formatting.GREEN)
-            .append(Text.literal(String.join(", ", toIgnore)).formatted(Formatting.YELLOW)));
+        CommandHandler.sendMessage(Component.literal("[WynnIgnore] War-ignoring " + toIgnore.size() + " players" + suffix + " for " + minutes + " min: ")
+            .withStyle(ChatFormatting.GREEN)
+            .append(Component.literal(String.join(", ", toIgnore)).withStyle(ChatFormatting.YELLOW)));
         CommandHandler.queueWarIgnores(toIgnore, minutes);
 
         return 1;
@@ -206,16 +206,16 @@ class WarIgnore {
      * Scans nearby text display entities for disguised players and returns their usernames.
      */
     private static List<String> findDisguisedPlayers(double maxDistance) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) return List.of();
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) return List.of();
 
         List<String> disguisedNames = new ArrayList<>();
-        for (Entity entity : client.world.getEntities()) {
-            if (!(entity instanceof DisplayEntity.TextDisplayEntity textDisplay)) continue;
+        for (Entity entity : client.level.entitiesForRendering()) {
+            if (!(entity instanceof Display.TextDisplay textDisplay)) continue;
             double distance = client.player.distanceTo(textDisplay);
             if (distance > maxDistance) continue;
             try {
-                var data = textDisplay.getData();
+                var data = textDisplay.textRenderState();
                 if (data == null || data.text() == null) continue;
                 String text = data.text().getString();
                 String name = extractDisguisedPlayerName(text);

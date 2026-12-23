@@ -3,11 +3,11 @@ package com.wynnignore.mixin;
 import com.wynnignore.CommandHandler;
 import com.wynnignore.IgnoreListManager;
 import com.wynnignore.WynnIgnoreMod;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
-import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -15,11 +15,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Set;
 
-@Mixin(ClientPlayNetworkHandler.class)
+@Mixin(ClientPacketListener.class)
 public class ClientPlayNetworkHandlerMixin {
 
-    @Inject(method = "onGameMessage", at = @At("HEAD"))
-    private void onGameMessage(GameMessageS2CPacket packet, CallbackInfo ci) {
+    @Inject(method = "handleSystemChat", at = @At("HEAD"))
+    private void onGameMessage(ClientboundSystemChatPacket packet, CallbackInfo ci) {
         if (packet.content() == null) {
             return;
         }
@@ -29,7 +29,7 @@ public class ClientPlayNetworkHandlerMixin {
         }
     }
 
-    @Inject(method = "sendChatCommand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "sendCommand", at = @At("HEAD"), cancellable = true)
     private void onSendChatCommand(String command, CallbackInfo ci) {
         // Check if this is an /ignore command
         if (!command.toLowerCase().startsWith("ignore ") && !command.equalsIgnoreCase("ignore")) {
@@ -37,7 +37,7 @@ public class ClientPlayNetworkHandlerMixin {
         }
 
         IgnoreListManager manager = WynnIgnoreMod.getIgnoreListManager();
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
 
         if (manager == null) {
             return;
@@ -60,16 +60,14 @@ public class ClientPlayNetworkHandlerMixin {
             Set<String> players = manager.getIgnoredPlayers();
             if (players.isEmpty()) {
                 if (client.player != null) {
-                    client.player.sendMessage(
-                        Text.literal("[WynnIgnore] Your tracked ignore list is empty.").formatted(Formatting.YELLOW),
-                        false
+                    client.player.sendSystemMessage(
+                        Component.literal("[WynnIgnore] Your tracked ignore list is empty.").withStyle(ChatFormatting.YELLOW)
                     );
                 }
             } else {
                 if (client.player != null) {
-                    client.player.sendMessage(
-                        Text.literal("[WynnIgnore] Tracked ignored players (" + players.size() + "):").formatted(Formatting.GOLD),
-                        false
+                    client.player.sendSystemMessage(
+                        Component.literal("[WynnIgnore] Tracked ignored players (" + players.size() + "):").withStyle(ChatFormatting.GOLD)
                     );
 
                     StringBuilder sb = new StringBuilder();
@@ -89,18 +87,16 @@ public class ClientPlayNetworkHandlerMixin {
 
                         // Send in batches to avoid too long messages
                         if (i % 5 == 0) {
-                            client.player.sendMessage(
-                                Text.literal("  " + sb.toString()).formatted(Formatting.GRAY),
-                                false
+                            client.player.sendSystemMessage(
+                                Component.literal("  " + sb.toString()).withStyle(ChatFormatting.GRAY)
                             );
                             sb = new StringBuilder();
                         }
                     }
 
                     if (sb.length() > 0) {
-                        client.player.sendMessage(
-                            Text.literal("  " + sb.toString()).formatted(Formatting.GRAY),
-                            false
+                        client.player.sendSystemMessage(
+                            Component.literal("  " + sb.toString()).withStyle(ChatFormatting.GRAY)
                         );
                     }
                 }
@@ -145,9 +141,8 @@ public class ClientPlayNetworkHandlerMixin {
                         // Validate duration (max 1 week)
                         if (durationMinutes > CommandHandler.MAX_TIMED_IGNORE_MINUTES) {
                             if (client.player != null) {
-                                client.player.sendMessage(
-                                    Text.literal("[WynnIgnore] Duration capped to 1 week (10080 minutes).").formatted(Formatting.YELLOW),
-                                    false
+                                client.player.sendSystemMessage(
+                                    Component.literal("[WynnIgnore] Duration capped to 1 week (10080 minutes).").withStyle(ChatFormatting.YELLOW)
                                 );
                             }
                         }
