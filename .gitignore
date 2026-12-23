@@ -14,6 +14,7 @@ build/
 .classpath
 .project
 .factorypath
+bin/
 
 # OS
 .DS_Store
