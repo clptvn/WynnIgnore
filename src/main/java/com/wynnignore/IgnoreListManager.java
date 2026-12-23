@@ -17,7 +17,9 @@ public class IgnoreListManager {
     private final Path configDir;
     private Path configPath;
 
-    private final Set<String> ignoredPlayers = new HashSet<>();
+    // Maps lowercase name to the name as the server capitalizes it. Lookups are case-insensitive,
+    // but "/ignore remove" only works with the exact capitalization, so that is what gets sent.
+    private final Map<String, String> ignoredPlayers = new HashMap<>();
     // Maps player name to expiry timestamp (when they should be auto-unignored)
     private final Map<String, Long> timedIgnores = new HashMap<>();
     // Track players currently being processed to avoid duplicate queue entries
@@ -50,8 +52,7 @@ public class IgnoreListManager {
     }
 
     public void addPlayer(String name) {
-        String lowerName = name.toLowerCase();
-        if (ignoredPlayers.add(lowerName)) {
+        if (ignoredPlayers.putIfAbsent(name.toLowerCase(), name) == null) {
             save();
             WynnIgnoreMod.LOGGER.info("Added {} to ignore list", name);
         }
@@ -59,7 +60,7 @@ public class IgnoreListManager {
 
     public void removePlayer(String name) {
         String lowerName = name.toLowerCase();
-        boolean removed = ignoredPlayers.remove(lowerName);
+        boolean removed = ignoredPlayers.remove(lowerName) != null;
         timedIgnores.remove(lowerName);
         pendingUnignores.remove(lowerName);
         if (removed) {
@@ -69,11 +70,28 @@ public class IgnoreListManager {
     }
 
     public Set<String> getIgnoredPlayers() {
-        return Collections.unmodifiableSet(new HashSet<>(ignoredPlayers));
+        return Collections.unmodifiableSet(new HashSet<>(ignoredPlayers.values()));
     }
 
     public boolean isIgnored(String name) {
-        return ignoredPlayers.contains(name.toLowerCase());
+        return ignoredPlayers.containsKey(name.toLowerCase());
+    }
+
+    /**
+     * Returns the name with the capitalization to use in commands, or the given name if it is not tracked.
+     */
+    public String getStoredName(String name) {
+        return ignoredPlayers.getOrDefault(name.toLowerCase(), name);
+    }
+
+    /**
+     * Records how the server capitalizes a tracked player's name (taken from its add confirmation).
+     */
+    public void useServerSpelling(String name) {
+        String previous = ignoredPlayers.replace(name.toLowerCase(), name);
+        if (previous != null && !previous.equals(name)) {
+            save();
+        }
     }
 
     /**
@@ -81,7 +99,7 @@ public class IgnoreListManager {
      */
     public void addTimedIgnore(String name, int durationMinutes) {
         String lowerName = name.toLowerCase();
-        ignoredPlayers.add(lowerName);
+        ignoredPlayers.putIfAbsent(lowerName, name);
         long expiryTime = System.currentTimeMillis() + (durationMinutes * 60 * 1000L);
         timedIgnores.put(lowerName, expiryTime);
         save();
@@ -111,7 +129,7 @@ public class IgnoreListManager {
             String playerName = entry.getKey();
             // Check if expired and not already pending
             if (currentTime >= entry.getValue() && !pendingUnignores.contains(playerName)) {
-                toUnignore.add(playerName);
+                toUnignore.add(getStoredName(playerName));
                 pendingUnignores.add(playerName);
             }
         }
@@ -162,7 +180,7 @@ public class IgnoreListManager {
         try {
             SaveData data = new SaveData();
             data.version = CURRENT_DATA_VERSION;
-            data.ignoredPlayers = new ArrayList<>(ignoredPlayers);
+            data.ignoredPlayers = new ArrayList<>(ignoredPlayers.values());
             data.timedIgnores = new HashMap<>(timedIgnores);
 
             try (Writer writer = Files.newBufferedWriter(configPath)) {
@@ -184,7 +202,7 @@ public class IgnoreListManager {
                 if (data.ignoredPlayers != null) {
                     ignoredPlayers.clear();
                     for (String name : data.ignoredPlayers) {
-                        ignoredPlayers.add(name.toLowerCase());
+                        ignoredPlayers.put(name.toLowerCase(), name);
                     }
                 }
 
