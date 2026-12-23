@@ -42,6 +42,16 @@ dependencies {
     }
 }
 
+// Smoke test in src/gametest: `./gradlew runClientGameTest` boots a world and drives the mod end to end
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'wynnignore-test'
+        enableGameTests = false
+        enableClientGameTests = true
+    }
+}
+
 processResources {
     inputs.property "version", project.version
 
