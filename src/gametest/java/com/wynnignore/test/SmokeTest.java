@@ -3,7 +3,9 @@ package com.wynnignore.test;
 import com.wynnignore.CommandHandler;
 import com.wynnignore.IgnoreListManager;
 import com.wynnignore.WynnIgnoreMod;
+import com.mojang.authlib.GameProfile;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.minecraft.client.player.RemotePlayer;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -14,6 +16,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -111,9 +114,17 @@ public class SmokeTest implements FabricClientGameTest {
                 ClientCommands.getActiveDispatcher().getRoot().getChild("warignore") != null);
             if (hasWarIgnore) {
                 world.getServer().runCommand("execute at @a run summon minecraft:text_display ~ ~ ~ {text:\"DisguisedGuy" + DISGUISED_TAG + "\"}");
+                // A regular player standing next to us, as other players appear on a real server
+                context.runOnClient(client -> {
+                    RemotePlayer nearby = new RemotePlayer(client.level, new GameProfile(UUID.randomUUID(), "NearbyGuy"));
+                    nearby.setId(Integer.MAX_VALUE); // client-only entity, the server never assigns it one
+                    nearby.setPos(client.player.position());
+                    client.level.addEntity(nearby);
+                });
                 context.waitTicks(20);
                 send(context, "warignore");
-                await(context, "war ignore to be confirmed", () -> manager.isTimedIgnore("DisguisedGuy"));
+                await(context, "war ignore to be confirmed",
+                    () -> manager.isTimedIgnore("NearbyGuy") && manager.isTimedIgnore("DisguisedGuy"));
             }
         }
     }
